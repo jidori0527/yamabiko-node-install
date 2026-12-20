@@ -11,7 +11,8 @@
 #   --hop A-B         端口跳跃范围，默认 15000-15999；--hop off 关闭
 #   --sni NAME        握手伪装域名（look quic 的 look-site），默认 www.cloudflare.com
 #   --look quic|off   握手伪装，默认 quic；off 改回 -obfs -obfs-prefix none
-#   --tun-addr CIDR  节点 TUN 内网地址，默认 10.9.0.1/24（同机已有 10.9.0.0/24 或 /30 的 TUN 时换开，如 10.9.2.1/24）
+#   --tun-addr CIDR  节点 TUN 内网地址，默认 10.9.0.1/24（同机已有 10.9.0.0/24 或 /30 的 TUN 时换开，如 10.9.2.1/24）；
+#                     可逗号加 IPv6（如 10.9.2.1/24,fd09::1/64），节点同时承载 IPv6 + NAT66
 #   --password PW     连接密钥，默认随机（重跑保留原有密钥）
 #   --wan-if IF       WAN 网卡，默认取默认路由的网卡
 #   -h, --help        本帮助
@@ -95,7 +96,7 @@ do_install() {
     case "${HOP/-/}" in (*[!0-9]*) die "hop 格式应为 15000-15999 或 off" ;; esac
   fi
   [ "$LOOK" = "quic" ] || [ "$LOOK" = "off" ] || die "--look 只能是 quic 或 off"
-  case "$TUN_ADDR" in ([0-9]*.[0-9]*.[0-9]*.[0-9]*/[0-9]*) ;; (*) die "tun-addr 格式应为 a.b.c.d/24: $TUN_ADDR" ;; esac
+  case "${TUN_ADDR%%,*}" in ([0-9]*.[0-9]*.[0-9]*.[0-9]*/[0-9]*) ;; (*) die "tun-addr 格式应为 a.b.c.d/24 或 a.b.c.d/24,fd09::1/64: $TUN_ADDR" ;; esac
 
   local f="tsubasa-tun-$VER-linux-$arch" tmp
   tmp=$(mktemp -d)
@@ -119,9 +120,13 @@ do_install() {
     fi
   fi
 
-  local lookpart flags
+  # 跳跃开着时让 tsubasa 自己监听一段端口（FIRST-LAST，最多 64 个），
+  # 跳跃进来的 UDP 分散到这段端口上；关着时只监听 $PORT。
+  local lookpart flags listenpart portrange
+  listenpart=":$PORT"; portrange="$PORT"
+  if [ "$HOP" != "off" ]; then listenpart=":$PORT-$((PORT+7))"; portrange="$PORT-$((PORT+7))"; fi
   if [ "$LOOK" = "quic" ]; then lookpart="-look quic -look-site $SNI:443"; else lookpart="-obfs -obfs-prefix none"; fi
-  flags="-mode server -listen :$PORT -tun-addr $TUN_ADDR -gateway -multi -streams -fec $lookpart"
+  flags="-mode server -listen $listenpart -tun-addr $TUN_ADDR -gateway -multi -streams -fec $lookpart"
 
   mkdir -p /etc/tsubasa
   umask 077
@@ -139,17 +144,26 @@ EOF
   chmod 600 "$ENV_FILE"
   umask 022
 
-  local hopt=""
+  local hopt="" hopn=""
   [ "$HOP" = "off" ] || hopt="${HOP/-/:}"
+  [ "$HOP" = "off" ] || hopn="${HOP/-/-}"
   cat > "$NETSH" <<EOF
 #!/bin/sh
 # tsubasa-net: 端口跳跃重定向 + tsub0 FORWARD 放行（幂等；由 yamabiko-node-install.sh 生成）
+# tsubasa 监听 $listenpart；跳跃 dport 用 nft 分散到这段端口（没有 nft 退回 iptables 到首端口）。
 PORT=$PORT
+PORTS=$portrange
 HOP="$hopt"
+HOPN="$hopn"
 WAN_IF="$WAN_IF"
 if [ -n "\$HOP" ]; then
-  iptables -t nat -C PREROUTING -i "\$WAN_IF" -p udp -m multiport --dports "\$HOP" -j REDIRECT --to-ports "\$PORT" 2>/dev/null \\
-    || iptables -t nat -A PREROUTING -i "\$WAN_IF" -p udp -m multiport --dports "\$HOP" -j REDIRECT --to-ports "\$PORT"
+  if command -v nft >/dev/null 2>&1; then
+    nft delete table ip tsubasa_hop 2>/dev/null || true
+    printf 'table ip tsubasa_hop {\n\tchain prerouting {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n\t\tiifname "%s" udp dport %s counter redirect to :%s\n\t}\n}\n' "\$WAN_IF" "\$HOPN" "\$PORTS" | nft -f -
+  else
+    iptables -t nat -C PREROUTING -i "\$WAN_IF" -p udp -m multiport --dports "\$HOP" -j REDIRECT --to-ports "\$PORT" 2>/dev/null \\
+      || iptables -t nat -A PREROUTING -i "\$WAN_IF" -p udp -m multiport --dports "\$HOP" -j REDIRECT --to-ports "\$PORT"
+  fi
 fi
 iptables -C FORWARD -i tsub0 -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -i tsub0 -j ACCEPT
 iptables -C FORWARD -o tsub0 -j ACCEPT 2>/dev/null || iptables -I FORWARD 2 -o tsub0 -j ACCEPT
@@ -207,7 +221,7 @@ EOF
   fi
 
   echo
-  echo "== 部署完成: $SVC active, UDP :$PORT, 伪装 $LOOK, 跳跃 $HOP, 网卡 $WAN_IF"
+  echo "== 部署完成: $SVC active, UDP $listenpart, 伪装 $LOOK, 跳跃 $HOP, 网卡 $WAN_IF, tun $TUN_ADDR"
   echo "== 分享链接:"
   print_link
 }
@@ -228,6 +242,7 @@ do_uninstall() {
   if [ -n "$port" ] && [ -n "$wan" ] && [ -n "$hop" ] && [ "$hop" != "off" ]; then
     iptables -t nat -D PREROUTING -i "$wan" -p udp -m multiport --dports "${hop/-/:}" -j REDIRECT --to-ports "$port" 2>/dev/null || true
   fi
+  nft delete table ip tsubasa_hop 2>/dev/null || true
   iptables -D FORWARD -i tsub0 -j ACCEPT 2>/dev/null || true
   iptables -D FORWARD -o tsub0 -j ACCEPT 2>/dev/null || true
   rm -f "$UNIT" "$NETSH" "$BIN" "$BIN.bak"
