@@ -36,7 +36,7 @@ as_root() { [ "$(id -u)" -eq 0 ] || die "需要 root 运行（sudo bash $0）"; 
 env_get() { sed -n "s/^$1=//p" "$ENV_FILE" 2>/dev/null | head -1; }
 
 print_link() {
-  local pw port hop sni look name ip q
+  local pw port hop sni look name ip q tun t4 tc
   pw=$(env_get TSUBASA_PASSWORD); port=$(env_get YAMABIKO_PORT); hop=$(env_get YAMABIKO_HOP)
   sni=$(env_get YAMABIKO_SNI); look=$(env_get YAMABIKO_LOOK); name=$(env_get YAMABIKO_NODE_NAME)
   [ -n "$pw" ] || die "没有 $ENV_FILE，先跑安装"
@@ -48,6 +48,14 @@ print_link() {
   [ -n "$ip" ] || ip="<公网IP>"
   if [ "$look" = "quic" ] && [ -n "$sni" ]; then q="look=quic&sni=$sni"; else q="obfs=quic"; fi
   if [ -n "$hop" ] && [ "$hop" != "off" ]; then q="$q&hop=$hop"; fi
+  # 节点 --tun-addr 不是默认 10.9.0.1/24 时，客户端默认的 10.9.0.2/24 不在节点网关网段里，
+  # 流量会被丢；把客户端该用的 .2/24 写进链接的 tun= 参数（App 导入后填入「内网地址」）。
+  tun=$(env_get YAMABIKO_TUN_ADDR)
+  if [ -n "$tun" ] && [ "$tun" != "10.9.0.1/24" ]; then
+    t4="${tun%%,*}"
+    tc=$(printf '%s' "$t4" | sed -E 's#^([0-9]+\.[0-9]+\.[0-9]+)\.1/([0-9]+)$#\1.2/\2#')
+    if [ -n "$tc" ] && [ "$tc" != "$t4" ]; then q="$q&tun=$tc"; fi
+  fi
   echo "tsubasa://$pw@$ip:$port?$q#$name"
 }
 

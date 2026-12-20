@@ -17,7 +17,7 @@ curl -fsSL https://raw.githubusercontent.com/jidori0527/yamabiko-node-install/ma
 | `--name NAME` | 节点名（分享链接 `#` 后面） | hostname |
 | `--port N` | UDP 监听端口 | `15300` |
 | `--hop A-B` | 端口跳跃范围，`off` 关闭 | `15000-15999` |
-| `--tun-addr ADDR` | 节点 TUN 内网地址；可逗号加 IPv6（如 `10.9.2.1/24,fd09::1/64`，节点同时承载 IPv6 + NAT66，要求机器有 IPv6 出口） | `10.9.0.1/24` |
+| `--tun-addr ADDR` | 节点 TUN 内网地址；可逗号加 IPv6（如 `10.9.2.1/24,fd09::1/64`，节点同时承载 IPv6 + NAT66，要求机器有 IPv6 出口）。非默认时分享链接自动带 `&tun=10.9.2.2/24`；客户端若仍用默认 `10.9.0.2/24` 不在节点网关网段里，流量不通 | `10.9.0.1/24` |
 | `--sni NAME` | 握手伪装域名（`look-site`） | `www.cloudflare.com` |
 | `--look quic / off` | 握手伪装；`off` 退回 `-obfs -obfs-prefix none` | `quic` |
 | `--password PW` | 连接密钥 | 随机生成（重跑保留） |
@@ -31,7 +31,7 @@ curl -fsSL https://raw.githubusercontent.com/jidori0527/yamabiko-node-install/ma
 - 从 `dl.1122275.xyz/yamabiko-node` 下载上游 tsubasa **300.05** 节点二进制（linux amd64 / arm64，sha256 校验），装到 `/usr/local/bin/tsubasa-tun`
 - 写 `/etc/tsubasa/tun.env`（600）：密钥 + `-mode server -listen :15300-15307 -tun-addr 10.9.0.1/24 -gateway -multi -streams -fec -look quic -look-site www.cloudflare.com:443`；跳跃开着时监听 `:PORT`…`:PORT+7` 这 8 个端口（tsubasa 自己的端口范围），`--hop off` 时只监听 `:PORT`
 - 安装 systemd 单元 `tsubasa-tun.service` 与 `/usr/local/bin/tsubasa-net.sh`：跳跃 dport 用 nft 分散到这段端口（没有 nft 退回 iptables REDIRECT 到首端口），并放行 `tsub0` 的 FORWARD；`--tun-addr` 带 IPv6 时网关同时做 IPv4/IPv6 NAT
-- 启动并等 `tsub0` 起来，打印 `tsubasa://…?look=quic&sni=www.cloudflare.com&hop=15000-15999` 分享链接
+- 启动并等 `tsub0` 起来，打印 `tsubasa://…?look=quic&sni=www.cloudflare.com&hop=15000-15999` 分享链接；`--tun-addr` 不是默认 `10.9.0.1/24` 时再带 `&tun=10.9.2.2/24`（客户端内网地址，对应服务端 `.1/24` + 客户端 `.2/24`）
 - ufw 已启用时自动放行端口
 
 ## 要求
