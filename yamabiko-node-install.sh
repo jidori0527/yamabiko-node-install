@@ -11,15 +11,16 @@
 #   --hop A-B         端口跳跃范围，默认 15000-15999；--hop off 关闭
 #   --sni NAME        握手伪装域名（look quic 的 look-site），默认 www.cloudflare.com
 #   --look quic|off   握手伪装，默认 quic；off 改回 -obfs -obfs-prefix none
+#   --tun-addr CIDR  节点 TUN 内网地址，默认 10.9.0.1/24（同机已有 10.9.0.0/24 或 /30 的 TUN 时换开，如 10.9.2.1/24）
 #   --password PW     连接密钥，默认随机（重跑保留原有密钥）
 #   --wan-if IF       WAN 网卡，默认取默认路由的网卡
 #   -h, --help        本帮助
 #
-# 默认装带 idle-quiesce 补丁的 rc.3 二进制（dl.1122275.xyz，sha256 校验）。
+# 默认装上游 tsubasa 300.05 二进制（GitHub release 镜像到 dl.1122275.xyz，sha256 校验）。
 set -euo pipefail
 
 BIN_BASE="${YAMABIKO_BIN_BASE:-https://dl.1122275.xyz/yamabiko-node}"
-VER="1.2.1-idle-quiesce-rc3"
+VER="300.05"
 ENV_FILE=/etc/tsubasa/tun.env
 UNIT=/etc/systemd/system/tsubasa-tun.service
 BIN=/usr/local/bin/tsubasa-tun
@@ -78,12 +79,14 @@ do_install() {
     [ -n "$SNI" ] || SNI=$(env_get YAMABIKO_SNI || true)
     [ -n "$LOOK" ] || LOOK=$(env_get YAMABIKO_LOOK || true)
     [ -n "$WAN_IF" ] || WAN_IF=$(env_get YAMABIKO_WAN_IF || true)
+    [ -n "$TUN_ADDR" ] || TUN_ADDR=$(env_get YAMABIKO_TUN_ADDR || true)
   fi
   [ -n "$NAME" ] || NAME=$(hostname -s 2>/dev/null || hostname)
   [ -n "$PORT" ] || PORT=15300
   [ -n "$HOP" ] || HOP=15000-15999
   [ -n "$SNI" ] || SNI=www.cloudflare.com
   [ -n "$LOOK" ] || LOOK=quic
+  [ -n "$TUN_ADDR" ] || TUN_ADDR=10.9.0.1/24
   [ -n "$WAN_IF" ] || WAN_IF=$(ip -4 route show default | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
   [ -n "$WAN_IF" ] || die "找不到默认路由网卡，用 --wan-if 指定"
   case "$PORT" in (*[!0-9]*|'') die "端口不对: $(echo "$PORT" | tr -d '0-9' | head -c 8)";; esac
@@ -92,6 +95,7 @@ do_install() {
     case "${HOP/-/}" in (*[!0-9]*) die "hop 格式应为 15000-15999 或 off" ;; esac
   fi
   [ "$LOOK" = "quic" ] || [ "$LOOK" = "off" ] || die "--look 只能是 quic 或 off"
+  case "$TUN_ADDR" in ([0-9]*.[0-9]*.[0-9]*.[0-9]*/[0-9]*) ;; (*) die "tun-addr 格式应为 a.b.c.d/24: $TUN_ADDR" ;; esac
 
   local f="tsubasa-tun-$VER-linux-$arch" tmp
   tmp=$(mktemp -d)
@@ -117,7 +121,7 @@ do_install() {
 
   local lookpart flags
   if [ "$LOOK" = "quic" ]; then lookpart="-look quic -look-site $SNI:443"; else lookpart="-obfs -obfs-prefix none"; fi
-  flags="-mode server -listen :$PORT -tun-addr 10.9.0.1/24 -gateway -multi -streams -fec $lookpart"
+  flags="-mode server -listen :$PORT -tun-addr $TUN_ADDR -gateway -multi -streams -fec $lookpart"
 
   mkdir -p /etc/tsubasa
   umask 077
@@ -129,6 +133,7 @@ YAMABIKO_HOP=$HOP
 YAMABIKO_SNI=$SNI
 YAMABIKO_LOOK=$LOOK
 YAMABIKO_WAN_IF=$WAN_IF
+YAMABIKO_TUN_ADDR=$TUN_ADDR
 YAMABIKO_NODE_NAME=$NAME
 EOF
   chmod 600 "$ENV_FILE"
@@ -240,10 +245,11 @@ while [ $# -gt 0 ]; do
     --look) LOOK="${2:?}"; shift 2 ;;
     --password) PASSWORD="${2:?}"; shift 2 ;;
     --wan-if) WAN_IF="${2:?}"; shift 2 ;;
+    --tun-addr) TUN_ADDR="${2:?}"; shift 2 ;;
     --status) ACTION=status; shift ;;
     --link) ACTION=link; shift ;;
     --uninstall) ACTION=uninstall; shift ;;
-    -h|--help) sed -n '2,24p' "$0" 2>/dev/null || true; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0" 2>/dev/null || true; exit 0 ;;
     *) die "未知参数: $1（--help 看用法）" ;;
   esac
 done
