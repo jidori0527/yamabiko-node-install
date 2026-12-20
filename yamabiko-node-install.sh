@@ -28,7 +28,7 @@ BIN=/usr/local/bin/tsubasa-tun
 NETSH=/usr/local/bin/tsubasa-net.sh
 SVC=tsubasa-tun.service
 
-NAME=""; PORT=""; HOP=""; SNI=""; LOOK=""; PASSWORD=""; WAN_IF=""
+NAME=""; PORT=""; HOP=""; SNI=""; LOOK=""; PASSWORD=""; WAN_IF=""; TUN_ADDR=""
 ACTION=install
 
 die() { echo "错误: $*" >&2; exit 1; }
