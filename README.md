@@ -28,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/jidori0527/yamabiko-node-install/ma
 
 ## 它做什么
 
-- 从 `dl.1122275.xyz/yamabiko-node` 下载上游 tsubasa **300.07** 节点二进制（linux amd64 / arm64，sha256 校验），装到 `/usr/local/bin/tsubasa-tun`
+- 从 `dl.1122275.xyz/yamabiko-node` 下载上游 tsubasa **301.01** 节点二进制（linux amd64 / arm64，sha256 校验），装到 `/usr/local/bin/tsubasa-tun`
 - 写 `/etc/tsubasa/tun.env`（600）：密钥 + `-mode server -listen :15300-15307 -tun-addr 10.9.0.1/24 -gateway -multi -streams -fec -look quic -look-site www.cloudflare.com:443`；跳跃开着时监听 `:PORT`…`:PORT+7` 这 8 个端口（tsubasa 自己的端口范围），`--hop off` 时只监听 `:PORT`
 - 安装 systemd 单元 `tsubasa-tun.service` 与 `/usr/local/bin/tsubasa-net.sh`：跳跃 dport 用 nft 分散到这段端口（没有 nft 退回 iptables REDIRECT 到首端口），并放行 `tsub0` 的 FORWARD；`--tun-addr` 带 IPv6 时网关同时做 IPv4/IPv6 NAT
 - 启动并等 `tsub0` 起来，打印 `tsubasa://…?look=quic&sni=www.cloudflare.com&hop=15000-15999` 分享链接；`--tun-addr` 不是默认 `10.9.0.1/24` 时再带 `&tun=10.9.2.2/24`（客户端内网地址，对应服务端 `.1/24` + 客户端 `.2/24`）
