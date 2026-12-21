@@ -5,7 +5,7 @@
 ## 用法
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/jidori0527/yamabiko-node-install/main/yamabiko-node-install.sh | sudo bash -s -- --name MyNode
+curl -fsSL https://raw.githubusercontent.com/jidori0527/yamabiko-node-install/main/yamabiko-node-install.sh | sudo bash -s -- --name Node1
 ```
 
 （raw 访问慢的话可用同一份的镜像：`https://dl.1122275.xyz/yamabiko-node-install.sh`）
