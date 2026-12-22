@@ -17,11 +17,11 @@
 #   --wan-if IF       WAN 网卡，默认取默认路由的网卡
 #   -h, --help        本帮助
 #
-# 默认装上游 tsubasa 301.01 二进制（GitHub release 镜像到 dl.1122275.xyz，sha256 校验）。
+# 默认装上游 tsubasa 310.29 二进制（GitHub release 镜像到 dl.1122275.xyz，sha256 校验）。
 set -euo pipefail
 
 BIN_BASE="${YAMABIKO_BIN_BASE:-https://dl.1122275.xyz/yamabiko-node}"
-VER="301.01"
+VER="310.29"
 ENV_FILE=/etc/tsubasa/tun.env
 UNIT=/etc/systemd/system/tsubasa-tun.service
 BIN=/usr/local/bin/tsubasa-tun
@@ -134,7 +134,7 @@ do_install() {
   listenpart=":$PORT"; portrange="$PORT"
   if [ "$HOP" != "off" ]; then listenpart=":$PORT-$((PORT+7))"; portrange="$PORT-$((PORT+7))"; fi
   if [ "$LOOK" = "quic" ]; then lookpart="-look quic -look-site $SNI:443"; else lookpart="-obfs -obfs-prefix none"; fi
-  flags="-mode server -listen $listenpart -tun-addr $TUN_ADDR -gateway -multi -streams -fec $lookpart"
+  flags="-mode server -listen $listenpart -tun-addr $TUN_ADDR -gateway -multi -streams -fec -conn-window 64M $lookpart"
 
   mkdir -p /etc/tsubasa
   umask 077
